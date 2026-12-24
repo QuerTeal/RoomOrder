@@ -14,6 +14,13 @@ public final class UpdatePolicyTest {
         check(!UpdatePolicy.installNow(true, 12, true, false), "never during business hours");
         check(!UpdatePolicy.installNow(true, 3, false, false), "never an unverified file");
         check(!UpdatePolicy.installNow(true, 3, true, true), "a confirmation-required install waits for an administrator");
+        check(UpdatePolicy.requestCheckDue(true, 10 * h, 10 * h - 1) && !UpdatePolicy.requestCheckDue(false, 10 * h, 10 * h - 299_999), "a new request checks at once, then every five minutes");
+        check(UpdatePolicy.requestCheckDue(false, 10 * h, 10 * h - 300_000) && UpdatePolicy.requestCheckDue(false, 4 * h, 5 * h), "repeated request check");
+        check(UpdatePolicy.installRequested(true, 1_000, false, 0, h, 0) && UpdatePolicy.installRequested(true, 5_000, false, 2, 5 * h, h), "requested install while resting");
+        check(!UpdatePolicy.installRequested(false, 1_000, false, 0, h, 0), "a request never interrupts a guest");
+        check(!UpdatePolicy.installRequested(true, 5_001, false, 0, h, 0) && !UpdatePolicy.installRequested(true, -1, false, 0, h, 0), "an old resting report is not trusted");
+        check(!UpdatePolicy.installRequested(true, 0, true, 0, h, 0) && !UpdatePolicy.installRequested(true, 0, false, 3, 5 * h, h), "confirmation and three attempts stop a request");
+        check(!UpdatePolicy.installRequested(true, 0, false, 1, h + 599_999, h) && UpdatePolicy.installRequested(true, 0, false, 1, h + 600_000, h), "ten minutes between attempts");
         String repo = "owner/room-order";
         check(UpdatePolicy.manifestUrl(repo, false).equals("https://github.com/owner/room-order/releases/latest/download/update.json"), "release manifest");
         check(UpdatePolicy.manifestUrl(repo, true).endsWith("/update-dev.json"), "debug manifest");

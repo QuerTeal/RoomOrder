@@ -56,6 +56,21 @@ final class UpdateAudit {
             .append(" installed=").append(UpdateManager.installedVersion(c)).append(" error=").append(p.getString("error", "-"));
         return "UPDATE: " + out;
     }
+    /** Sends one report with the given state through the real server answer. files/update/app-<code>.apk must exist. */
+    static String request(Instrumentation instrumentation, int code, String state) throws Exception {
+        Context c = instrumentation.getTargetContext();
+        SharedPreferences p = UpdateManager.prefs(c);
+        File file = UpdateManager.apkFile(c, code);
+        check(file.isFile(), "Copy app-" + code + ".apk first");
+        p.edit().putInt("verified_code", code).putString("verified_sha", UpdateManager.sha256(file)).putString("status", "ready").commit();
+        android.os.Bundle report = new android.os.Bundle(); report.putString("state", state); report.putString("page", "menu");
+        long before = StatusReporter.prefs(c).getLong("at", 0);
+        StatusReporter.report(c, report);
+        for (int i = 0; i < 80 && StatusReporter.prefs(c).getLong("at", 0) == before; i++) Thread.sleep(250);
+        Thread.sleep(6000);
+        return "REQUEST: state=" + state + " answer=" + StatusReporter.prefs(c).getString("result", "") + " status=" + p.getString("status", "")
+            + " needs_confirmation=" + p.getBoolean("needs_confirmation", false) + " attempts=" + p.getInt("requested_installs", 0) + " installed=" + UpdateManager.installedVersion(c);
+    }
     private static boolean copy(File from, File to) {
         try (var in = new java.io.FileInputStream(from); var o = new java.io.FileOutputStream(to)) { in.transferTo(o); return true; }
         catch (java.io.IOException e) { return false; }

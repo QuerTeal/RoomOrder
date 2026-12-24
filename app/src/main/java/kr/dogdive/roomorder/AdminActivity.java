@@ -276,7 +276,7 @@ public final class AdminActivity extends Activity {
         long at = p.getLong("at", 0);
         if (at == 0) return getString(R.string.status_never);
         String when = android.text.format.DateFormat.format("MM-dd HH:mm", at).toString(), result = p.getString("result", "");
-        return getString("204".equals(result) ? R.string.status_ok : "202".equals(result) ? R.string.status_pending : R.string.status_failed, when, result);
+        return getString("204".equals(result) || "200".equals(result) ? R.string.status_ok : "202".equals(result) ? R.string.status_pending : R.string.status_failed, when, result);
     }
     private void showUpdateSettings() {
         if (!authenticated) { showPin(false); return; }

@@ -14,6 +14,16 @@ final class UpdatePolicy {
     static boolean installNow(boolean resting, int hourOfDay, boolean verified, boolean needsConfirmation) {
         return resting && inWindow(hourOfDay) && verified && !needsConfirmation;
     }
+    /** A new request from the status board checks at once; a failed check is repeated every five minutes. */
+    static boolean requestCheckDue(boolean newRequest, long now, long lastCheck) {
+        return newRequest || lastCheck <= 0 || now < lastCheck || now - lastCheck >= 5 * 60_000L;
+    }
+    /** Requested during business hours, so the report saying the tablet rests must be seconds old. */
+    static boolean installRequested(boolean resting, long reportAgeMs, boolean needsConfirmation, int attempts, long now, long lastAttempt) {
+        // Android may still be verifying the last attempt, so the next one waits ten minutes.
+        boolean spaced = attempts == 0 || now < lastAttempt || now - lastAttempt >= 10 * 60_000L;
+        return resting && reportAgeMs >= 0 && reportAgeMs <= 5_000L && !needsConfirmation && attempts < 3 && spaced;
+    }
     static String manifestUrl(String repo, boolean debug) {
         if (!validRepo(repo)) return "";
         return "https://github.com/" + repo + "/releases/latest/download/" + (debug ? "update-dev.json" : "update.json");

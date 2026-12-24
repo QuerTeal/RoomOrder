@@ -68,6 +68,8 @@ public final class DarkModeCheck extends Instrumentation {
                 result.putString("stream", previewMotion() + "\n"); finish(Activity.RESULT_OK, result); return;
             } else if ("updateAudit".equals(arguments.getString("action"))) {
                 result.putString("stream", UpdateAudit.run(this, Integer.parseInt(arguments.getString("code"))) + "\n"); finish(Activity.RESULT_OK, result); return;
+            } else if ("updateRequest".equals(arguments.getString("action"))) {
+                result.putString("stream", UpdateAudit.request(this, Integer.parseInt(arguments.getString("code")), arguments.getString("state")) + "\n"); finish(Activity.RESULT_OK, result); return;
             } else if ("updateCleanup".equals(arguments.getString("action"))) {
                 result.putString("stream", UpdateAudit.cleanup(this) + "\n"); finish(Activity.RESULT_OK, result); return;
             } else if ("previewUpdate".equals(arguments.getString("action"))) {

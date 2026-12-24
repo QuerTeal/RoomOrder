@@ -8,6 +8,7 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
+import android.os.SystemClock;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -61,6 +62,32 @@ final class UpdateManager {
             if (UpdatePolicy.checkDue(System.currentTimeMillis(), p.getLong("checked_at", 0))) check(c);
             if (UpdatePolicy.installNow(true, hour, readyVersion(c) > 0, p.getBoolean("needs_confirmation", false))) install(c, false);
         });
+    }
+    /** The status board asked for this version. The file still comes only from the release repository and passes
+        every check; it installs on a later report, so a guest who starts ordering during the download is safe. */
+    static void requested(Context context, int target, boolean resting, long reportedAt) {
+        Context c = context.getApplicationContext();
+        worker.execute(() -> {
+            refresh(c);
+            if (target <= installedVersion(c) || manifestUrl().isEmpty()) return;
+            SharedPreferences p = prefs(c);
+            boolean fresh = p.getInt("requested_code", 0) != target;
+            if (fresh) p.edit().putInt("requested_code", target).putInt("requested_installs", 0).apply();
+            if (readyVersion(c) < target) {
+                if (UpdatePolicy.requestCheckDue(fresh, System.currentTimeMillis(), p.getLong("checked_at", 0))) check(c);
+                return;
+            }
+            int attempts = p.getInt("requested_installs", 0);
+            long now = System.currentTimeMillis();
+            if (!UpdatePolicy.installRequested(resting, SystemClock.elapsedRealtime() - reportedAt, p.getBoolean("needs_confirmation", false),
+                attempts, now, p.getLong("requested_install_at", 0))) return;
+            p.edit().putInt("requested_installs", attempts + 1).putLong("requested_install_at", now).apply();
+            install(c, false);
+        });
+    }
+    /** Cancelled or finished: the next request starts over. */
+    static void requestCleared(Context c) {
+        if (prefs(c).contains("requested_code")) prefs(c).edit().remove("requested_code").remove("requested_installs").apply();
     }
     static void checkNow(Context context, Runnable done) { Context c = context.getApplicationContext(); worker.execute(() -> { refresh(c); check(c); done.run(); }); }
     /** Administrator request: Android may show its own confirmation, which the administrator answers. */
