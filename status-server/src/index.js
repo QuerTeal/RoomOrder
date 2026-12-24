@@ -65,7 +65,10 @@ async function latestRelease(env) {
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const m = JSON.parse(await response.text());
     if (whole(m.versionCode, 1e6)) release = {versionCode: m.versionCode, versionName: text(m.versionName, 32)};
-  } catch (error) { console.warn('release check failed', String(error)); }
+  } catch (error) {
+    releaseAt -= RELEASE_MS - 60_000; // Try again in a minute.
+    console.warn('release check failed', String(error));
+  }
   return release;
 }
 async function status(env) {

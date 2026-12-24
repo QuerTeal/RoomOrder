@@ -60,7 +60,7 @@ function card(t,d,twin){
  if(t.stops)add('앱 실행 후 자동 정리 중단 '+t.stops+'회','warn');
  if(t.recovered)add('화면 복구 후 주문내역 미확인','warn');
  if(twin)add('같은 방 태블릿이 2대 이상','warn');
- if(behind){
+ if(asked||behind){
   if(asked){add('업데이트 요청됨, 쉬는 중이 되면 설치합니다','ok');c.append(button('요청 취소','plain',()=>change(t,'DELETE','/update')))}
   else if(!t.idle_seconds);
   else if(t.version_code>=REMOTE_UPDATE)c.append(button('지금 업데이트','',()=>change(t,'POST','/update')));
