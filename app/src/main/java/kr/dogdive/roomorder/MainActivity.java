@@ -70,7 +70,9 @@ public abstract class MainActivity extends Activity {
     /** Cleanup stops for passing causes too; these bound the unattended cycles until the next touch. */
     private static final int MAX_MAINTENANCE_RETRIES = 3;
     private int maintenancePhase, maintenanceLoadEpoch, maintenanceRetries;
-    private String maintenanceReason = "";
+    private String maintenanceReason = "", lastStop = "";
+    private int maintenanceStops;
+    private long lastStopAt, statusReportedAt;
     private long maintenanceStarted, maintenanceQueryId, maintenanceProbeStarted, updateIdleAt;
     private boolean maintenanceProbe, maintenanceFailed, maintenanceAwaitingLoad, swallowTouch;
     private String maintenanceCartUrl, lastOrderUrl;
@@ -499,6 +501,10 @@ public abstract class MainActivity extends Activity {
         if (BuildConfig.DEBUG || !success) android.util.Log.w("RoomMaintenance", "finish=" + success + " phase=" + maintenancePhase
             + " reason=" + maintenanceReason + " retries=" + maintenanceRetries
             + " focused=" + getWindow().getDecorView().hasWindowFocus() + " pageFailed=" + failed);
+        if (!success) {
+            maintenanceStops++; lastStopAt = System.currentTimeMillis(); statusReportedAt = 0;
+            lastStop = "phase=" + maintenancePhase + " reason=" + maintenanceReason + " focused=" + getWindow().getDecorView().hasWindowFocus() + " pageFailed=" + failed;
+        }
         maintenancePhase = 0; maintenanceQueryId++; maintenanceProbe = false; maintenanceAwaitingLoad = false;
         maintenanceFailed = !success; maintenanceReason = "";
         if (success) maintenanceRetries = 0;
@@ -537,10 +543,25 @@ public abstract class MainActivity extends Activity {
         idleCountdown.setText(remaining > 60 ? getString(R.string.idle_countdown, remaining / 60, remaining % 60) : getString(R.string.idle_warning, remaining));
     }
     private void waitIdle(long now) { idleRefresh.postponeWarning(now); idleCountdown.setText(R.string.idle_waiting); }
+    /** The default process owns the key and the network call; a silent room shows up as a stale report. */
+    private void reportStatus(long now) {
+        if (!StatusPolicy.due(now, statusReportedAt)) return;
+        statusReportedAt = now;
+        String url = web.getUrl();
+        Bundle state = new Bundle();
+        state.putString("state", maintenancePhase != 0 ? "cleaning" : maintenanceFailed ? "stopped" : failed ? "error" : idleRefresh.resting() ? "resting" : "active");
+        state.putString("page", trustedPage(url) ? StatusPolicy.page(Uri.parse(url).getPath()) : "external");
+        state.putBoolean("recovered", recoveryNotice);
+        state.putInt("retries", maintenanceRetries); state.putInt("stops", maintenanceStops);
+        state.putString("last_stop", lastStop); state.putLong("last_stop_at", lastStopAt);
+        try { getContentResolver().call(Uri.parse("content://" + getPackageName() + ".runtime"), "status", null, state); }
+        catch (RuntimeException e) { /* The next report replaces this one. */ }
+    }
     private void checkMaintenance() {
         if (!visible || web == null || isDestroyed()) return;
         scheduleMaintenance();
         long now = SystemClock.elapsedRealtime();
+        reportStatus(now);
         boolean enabled = idleRefresh.enabled() && !maintenanceScript.isEmpty();
         boolean resting = maintenancePhase == 0 && !maintenanceFailed && idleRefresh.resting();
         idleCountdown.setVisibility(enabled && !resting ? View.VISIBLE : View.GONE);

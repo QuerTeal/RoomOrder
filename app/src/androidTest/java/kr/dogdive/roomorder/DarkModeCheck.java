@@ -81,6 +81,7 @@ public final class DarkModeCheck extends Instrumentation {
                 int animBounce = Integer.parseInt(arguments.getString("animBounce", Integer.toString(settings.animBounce())));
                 int nextRoom = Integer.parseInt(arguments.getString("room", Integer.toString(room)));
                 check(settings.save(nextRoom, wide, nextZoom, dark, idleSeconds, animNumber, animComplete, animBounce), "Save failed");
+                if (arguments.getString("statusKey") != null) check(settings.saveStatusKey(arguments.getString("statusKey")), "Status key save failed");
                 check(KioskController.runtime(getTargetContext()).getBoolean(SettingsStore.DARK) == dark, "IPC mismatch");
             } else {
                 for (boolean dark : new boolean[]{true, false}) {

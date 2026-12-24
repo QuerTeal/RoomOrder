@@ -1,0 +1,9 @@
+name = "roomorder-status"
+main = "src/index.js"
+compatibility_date = "2026-06-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "roomorder-status"
+# Paste the id printed by: npx wrangler d1 create roomorder-status
+database_id = "00000000-0000-0000-0000-000000000000"

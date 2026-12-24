@@ -1,0 +1,11 @@
+{
+  "name": "roomorder-status",
+  "private": true,
+  "scripts": {
+    "dev": "wrangler dev --local --port 8788",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "4.156.0"
+  }
+}

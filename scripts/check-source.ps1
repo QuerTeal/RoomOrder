@@ -40,6 +40,12 @@ if ($LASTEXITCODE -ne 0) { throw 'Idle refresh tests failed' }
 if ($LASTEXITCODE -ne 0) { throw 'Motion test compilation failed' }
 & java -cp build\checks kr.dogdive.roomorder.MotionTest
 if ($LASTEXITCODE -ne 0) { throw 'Motion tests failed' }
+& javac -encoding UTF-8 -d build\checks app\src\main\java\kr\dogdive\roomorder\StatusPolicy.java scripts\tests\StatusPolicyTest.java
+if ($LASTEXITCODE -ne 0) { throw 'Status policy test compilation failed' }
+& java -cp build\checks kr.dogdive.roomorder.StatusPolicyTest
+if ($LASTEXITCODE -ne 0) { throw 'Status policy tests failed' }
+& node --check status-server\src\index.js
+if ($LASTEXITCODE -ne 0) { throw 'Status server syntax check failed' }
 & node --check app\src\main\assets\cart-maintenance.js
 if ($LASTEXITCODE -ne 0) { throw 'Cart maintenance syntax check failed' }
 [xml]$manifest = Get-Content -Raw app\src\main\AndroidManifest.xml

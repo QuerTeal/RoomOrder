@@ -25,6 +25,11 @@ final class SettingsStore {
         return edit.commit();
     }
     boolean clearAttempts() { return prefs.edit().remove("failures").remove("lockedUntil").commit(); }
+    String statusKey() { return prefs.getString("status_key", null); }
+    boolean saveStatusKey(String key) {
+        if (!hasPin()) return false;
+        return (key == null ? prefs.edit().remove("status_key") : prefs.edit().putString("status_key", key)).commit();
+    }
     int room() { return prefs.getInt(ROOM, 0); }
     boolean locked() { return prefs.getBoolean(LOCK, false); }
     boolean awake() { return prefs.getBoolean(AWAKE, true); }
