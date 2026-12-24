@@ -72,6 +72,8 @@ public final class DarkModeCheck extends Instrumentation {
                 result.putString("stream", UpdateAudit.cleanup(this) + "\n"); finish(Activity.RESULT_OK, result); return;
             } else if ("previewUpdate".equals(arguments.getString("action"))) {
                 result.putString("stream", previewScreen("showUpdateSettings", "admin-update.png") + "\n"); finish(Activity.RESULT_OK, result); return;
+            } else if ("previewStatus".equals(arguments.getString("action"))) {
+                result.putString("stream", previewScreen("showStatusSettings", "admin-status.png") + "\n"); finish(Activity.RESULT_OK, result); return;
             } else if ("set".equals(arguments.getString("action"))) {
                 boolean dark = Boolean.parseBoolean(arguments.getString("dark"));
                 int nextZoom = Integer.parseInt(arguments.getString("zoom", Integer.toString(zoom)));
@@ -81,7 +83,6 @@ public final class DarkModeCheck extends Instrumentation {
                 int animBounce = Integer.parseInt(arguments.getString("animBounce", Integer.toString(settings.animBounce())));
                 int nextRoom = Integer.parseInt(arguments.getString("room", Integer.toString(room)));
                 check(settings.save(nextRoom, wide, nextZoom, dark, idleSeconds, animNumber, animComplete, animBounce), "Save failed");
-                if (arguments.getString("statusKey") != null) check(settings.saveStatusKey(arguments.getString("statusKey")), "Status key save failed");
                 check(KioskController.runtime(getTargetContext()).getBoolean(SettingsStore.DARK) == dark, "IPC mismatch");
             } else {
                 for (boolean dark : new boolean[]{true, false}) {

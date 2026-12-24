@@ -37,12 +37,9 @@
     <string name="page_retrying">연결 문제로 화면을 다시 불러옵니다</string>
     <string name="status_settings">상태 보고</string>
     <string name="status_unconfigured">상태 서버 주소가 없는 빌드입니다. 상태를 보고하지 않습니다.</string>
-    <string name="status_registered">상태 보고 키: 등록됨</string>
-    <string name="status_unregistered">상태 보고 키: 등록 안 됨</string>
-    <string name="status_help">주문 화면이 열려 있는 동안 1분마다 방 번호, 앱 버전, 자동 정리 상태를 상태 서버로 보냅니다. 주소, 장바구니 내용, 주문 정보는 보내지 않습니다.</string>
-    <string name="status_key_hint">상태 보고 키</string>
-    <string name="status_key_invalid">키는 영문, 숫자, -, _ 8~64자여야 합니다</string>
-    <string name="status_key_remove">키 삭제</string>
+    <string name="status_device">기기 코드 %1$s</string>
+    <string name="status_help">주문 화면이 열려 있는 동안 1분마다 방 번호, 앱 버전, 화면 종류, 자동 정리·업데이트 상태, 배터리를 상태 서버로 보냅니다. 주소, 장바구니 내용, 주문 정보는 보내지 않습니다.</string>
+    <string name="status_pending">현황판에서 이 기기 코드를 승인해 주세요. 마지막 보고: %1$s</string>
     <string name="status_never">아직 보고하지 않았어요</string>
     <string name="status_ok">마지막 보고: %1$s 성공</string>
     <string name="status_failed">마지막 보고: %1$s 실패 (%2$s)</string>

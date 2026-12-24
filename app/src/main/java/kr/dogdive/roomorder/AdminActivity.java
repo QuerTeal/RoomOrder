@@ -261,28 +261,14 @@ public final class AdminActivity extends Activity {
         resetIdleLock();
         LinearLayout root = screen(true); root.addView(ui.title(R.string.status_settings));
         boolean configured = !StatusReporter.reportUrl().isEmpty();
-        boolean registered = StatusPolicy.validKey(settings.statusKey());
-        root.addView(ui.text(!configured ? R.string.status_unconfigured : registered ? R.string.status_registered : R.string.status_unregistered, 20));
-        if (configured && registered) root.addView(ui.text(statusResult(), 20));
+        String key = configured ? StatusReporter.key(this) : null;
+        if (!configured) root.addView(ui.text(R.string.status_unconfigured, 20));
+        else if (key == null) root.addView(ui.text(R.string.save_failed, 20));
+        else {
+            root.addView(ui.text(getString(R.string.status_device, StatusPolicy.deviceCode(key)), 24));
+            root.addView(ui.text(statusResult(), 20));
+        }
         root.addView(ui.text(R.string.status_help, 18));
-        // The saved key is never shown again; a blank field keeps it.
-        EditText key = new EditText(this); key.setHint(R.string.status_key_hint); key.setTextSize(24);
-        key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
-        key.setFilters(new InputFilter[]{new InputFilter.LengthFilter(64)}); key.setSingleLine();
-        key.setMinHeight(ui.dp(64)); key.setSaveEnabled(false);
-        key.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
-        key.setEnabled(configured); root.addView(key);
-        Button save = ui.button(R.string.save, v -> {
-            String value = key.getText().toString().trim();
-            if (!authenticated) return;
-            if (!StatusPolicy.validKey(value)) { Toast.makeText(this, R.string.status_key_invalid, Toast.LENGTH_LONG).show(); return; }
-            if (!settings.saveStatusKey(value)) { Toast.makeText(this, R.string.save_failed, Toast.LENGTH_LONG).show(); return; }
-            showStatusSettings();
-        }, true);
-        save.setEnabled(configured); save.setAlpha(configured ? 1f : .4f); root.addView(save);
-        if (registered) root.addView(ui.button(R.string.status_key_remove, v -> {
-            if (authenticated && settings.saveStatusKey(null)) showStatusSettings();
-        }, false));
         root.addView(ui.button(R.string.back, v -> showSettings(), false));
     }
     private String statusResult() {
@@ -290,7 +276,7 @@ public final class AdminActivity extends Activity {
         long at = p.getLong("at", 0);
         if (at == 0) return getString(R.string.status_never);
         String when = android.text.format.DateFormat.format("MM-dd HH:mm", at).toString(), result = p.getString("result", "");
-        return getString("200".equals(result) || "204".equals(result) ? R.string.status_ok : R.string.status_failed, when, result);
+        return getString("204".equals(result) ? R.string.status_ok : "202".equals(result) ? R.string.status_pending : R.string.status_failed, when, result);
     }
     private void showUpdateSettings() {
         if (!authenticated) { showPin(false); return; }

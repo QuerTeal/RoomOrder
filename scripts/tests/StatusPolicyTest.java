@@ -12,10 +12,8 @@ public final class StatusPolicyTest {
         check(StatusPolicy.reportUrl("http://127.0.0.1:8788", true).equals("http://127.0.0.1:8788/report"));
         check(StatusPolicy.reportUrl("https://s.example.dev?x=1", false).isEmpty());
         check(StatusPolicy.reportUrl("not a url", false).isEmpty());
-        check(StatusPolicy.validKey("abcd-1234"));
-        check(!StatusPolicy.validKey("short"));
-        check(!StatusPolicy.validKey(null));
-        check(!StatusPolicy.validKey("has space 1234"));
+        // SHA-256("abc") starts with ba7816bf.
+        check(StatusPolicy.deviceCode("abc").equals("BA78 16BF"));
         check(StatusPolicy.page("/table/abc/menu").equals("menu"));
         check(StatusPolicy.page("/table/abc/menu/12").equals("menu"));
         check(StatusPolicy.page("/table/abc/cart").equals("cart"));
@@ -26,6 +24,6 @@ public final class StatusPolicyTest {
         check(StatusPolicy.due(5, 0));
         check(!StatusPolicy.due(59_999 + 1, 1));
         check(StatusPolicy.due(60_001, 1));
-        System.out.println("PASS: report address, key format, page kinds and one-minute interval");
+        System.out.println("PASS: report address, device code, page kinds and one-minute interval");
     }
 }

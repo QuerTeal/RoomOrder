@@ -1,5 +1,7 @@
 CREATE TABLE IF NOT EXISTS tablets (
-  room INTEGER PRIMARY KEY,
+  device TEXT PRIMARY KEY,
+  approved INTEGER NOT NULL DEFAULT 0,
+  room INTEGER NOT NULL,
   version TEXT NOT NULL,
   version_code INTEGER NOT NULL,
   state TEXT NOT NULL,
@@ -7,12 +9,16 @@ CREATE TABLE IF NOT EXISTS tablets (
   recovered INTEGER NOT NULL,
   retries INTEGER NOT NULL,
   stops INTEGER NOT NULL,
+  idle_seconds INTEGER NOT NULL,
+  battery INTEGER NOT NULL,
+  plugged INTEGER NOT NULL,
   update_status TEXT NOT NULL,
   received_at INTEGER NOT NULL
-);
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS stops (
-  room INTEGER NOT NULL,
+  device TEXT NOT NULL,
   stopped_at INTEGER NOT NULL,
+  room INTEGER NOT NULL,
   detail TEXT NOT NULL,
-  PRIMARY KEY (room, stopped_at)
-);
+  PRIMARY KEY (device, stopped_at)
+) WITHOUT ROWID;

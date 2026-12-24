@@ -2,6 +2,10 @@ package kr.dogdive.roomorder;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Locale;
 
 /** Pure rules for the status report. It never carries addresses, cart contents or anything a guest entered. */
 final class StatusPolicy {
@@ -17,7 +21,13 @@ final class StatusPolicy {
         } catch (URISyntaxException e) { return ""; }
         return base.replaceFirst("/+$", "") + "/report";
     }
-    static boolean validKey(String key) { return key != null && key.matches("[A-Za-z0-9_-]{8,64}"); }
+    /** What the board shows for this tablet: the start of the key's SHA-256, so the key itself never leaves the report. */
+    static String deviceCode(String key) {
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(key.getBytes(StandardCharsets.UTF_8));
+            return String.format(Locale.ROOT, "%02X%02X %02X%02X", hash[0], hash[1], hash[2], hash[3]);
+        } catch (NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
+    }
     /** The kind of page only; the path itself identifies the table. */
     static String page(String path) {
         if (path == null) return "other";

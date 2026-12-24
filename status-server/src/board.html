@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>태블릿 현황</title>
+<style>
+:root{color-scheme:light dark;--bg:#f4f6fa;--card:#fff;--ink:#192438;--sub:#5d6b82;--line:#dfe5ee;--ok:#12805c;--warn:#b25e00;--bad:#c62f3b}
+@media (prefers-color-scheme:dark){:root{--bg:#10151f;--card:#1a2230;--ink:#e8edf5;--sub:#9fadc2;--line:#2c3648;--ok:#4cc79c;--warn:#f0a94c;--bad:#ff7a84}}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:960px;margin:0 auto;padding:24px 16px}h1{font-size:24px;margin:0}h2{font-size:18px;margin:32px 0 8px}p{margin:0}
+#summary{font-size:18px;font-weight:600;margin-top:4px}#pendingBox p{margin-bottom:12px}#note{color:var(--sub);font-size:14px;margin-bottom:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.card h3{margin:0 0 4px;font-size:20px;display:flex;justify-content:space-between;gap:8px;align-items:center}.badge{font-size:14px;font-weight:600}
+.card div{color:var(--sub);font-size:14px;margin-top:4px}
+.ok,.card .ok{color:var(--ok)}.warn,.card .warn{color:var(--warn)}.bad,.card .bad{color:var(--bad)}.mute{color:var(--sub)}
+ul{list-style:none;margin:0;padding:0}li{padding:8px 0;border-bottom:1px solid var(--line);font-size:14px;overflow-wrap:anywhere}
+form{display:flex;gap:8px;flex-wrap:wrap}input{flex:1;min-width:0;font:inherit;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
+button{font:inherit;min-height:44px;padding:8px 20px;border:0;border-radius:8px;background:#2272eb;color:#fff;cursor:pointer}
+.card button{margin:12px 8px 0 0}button.plain{background:none;color:var(--sub);border:1px solid var(--line)}
+</style></head><body><main><h1>태블릿 현황</h1><p id="summary" role="status"></p><p id="note"></p>
+<form id="login" hidden><input id="key" type="password" autocomplete="off" placeholder="관리자 키" aria-label="관리자 키"><button>열기</button></form>
+<section id="pendingBox" hidden><h2>승인 대기</h2><p class="mute">태블릿의 관리자 설정 → 상태 보고에 나오는 기기 코드와 같은지 확인한 뒤 승인하세요.</p><div id="pending" class="grid"></div></section>
+<section id="roomsBox" hidden><h2>방별 상태</h2><div id="rooms" class="grid"></div></section>
+<section id="stopsBox" hidden><h2>최근 자동 정리 중단</h2><ul id="stops"></ul></section></main>
+<script>
+'use strict';
+const ROOMS=[1,2,3,5,6,7,8,9],STALE=180000,OLD=86400000;
+const states={active:['사용 중','ok'],resting:['쉬는 중','ok'],cleaning:['정리 중','ok'],stopped:['자동 정리 중단','bad'],error:['페이지 오류','bad']};
+const pages={menu:'메뉴',cart:'장바구니',checkout:'결제',order:'주문',other:'기타',external:'외부 페이지'};
+const updates={ready:['새 버전 받음, 새벽 설치 대기',''],installing:['업데이트 설치 중',''],confirming:['업데이트 설치 중',''],needs_confirmation:['태블릿에서 설치 확인 필요','warn'],rejected:['업데이트 파일 확인 실패','bad'],error:['업데이트 확인 실패','warn']};
+const reasons={unrecognized_cart:'장바구니를 읽지 못함',delete_timeout:'삭제 응답 없음',unsafe_page:'안전하지 않은 화면',missing_delete_control:'삭제 버튼 없음'};
+const $=id=>document.getElementById(id);
+const load=()=>{try{return localStorage.getItem('adminKey')||''}catch{return ''}},store=v=>{try{v?localStorage.setItem('adminKey',v):localStorage.removeItem('adminKey')}catch{}};
+let key=load(),timer=0,turn=0;
+const ago=ms=>{const m=Math.floor(ms/60000);return m<1?'방금':m<60?m+'분 전':m<1440?Math.floor(m/60)+'시간 전':Math.floor(m/1440)+'일 전'};
+const when=ms=>new Date(ms).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
+const code=t=>(t.device.slice(0,4)+' '+t.device.slice(4,8)).toUpperCase();
+function el(tag,text,cls){const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e}
+function button(text,cls,run){const b=el('button',text,cls);b.type='button';b.onclick=async()=>{b.disabled=true;await run();b.disabled=false};return b}
+const api=(path,method='GET')=>fetch(path,{method,headers:{authorization:'Bearer '+key}});
+function shell(title,badge,cls){const c=el('article','','card'),h=el('h3',title);h.append(el('span',badge,'badge '+cls));c.append(h);return c}
+async function change(t,method){
+ try{const r=await api('/api/tablets/'+t.device,method);if(!r.ok&&r.status!==401&&r.status!==404)throw 0}catch{alert('처리하지 못했습니다. 다시 시도해 주세요.')}
+ await refresh()}
+const remove=(t,text)=>button(text,'plain',async()=>{if(confirm(t.room+'번방 ('+code(t)+') 태블릿을 목록에서 삭제할까요? 태블릿이 켜져 있으면 승인 대기로 다시 나타납니다.'))await change(t,'DELETE')});
+function pendingCard(t){
+ const c=shell(t.room+'번방','승인 대기','warn');
+ c.append(el('div','기기 코드 '+code(t)),el('div','버전 '+t.version),button('승인','',()=>change(t,'POST')),remove(t,'삭제'));return c}
+function health(t,now){return now-t.received_at>STALE?['연결 끊김','bad']:states[t.state]||[t.state,'mute']}
+const lowBattery=t=>!t.plugged&&t.battery<=20;
+const trouble=(t,now)=>health(t,now)[1]!=='ok'||lowBattery(t)||t.update_status==='needs_confirmation'||t.update_status==='rejected';
+function card(t,d,twin){
+ const gap=d.now-t.received_at,[label,cls]=health(t,d.now),c=shell(t.room+'번방',label,cls),add=(text,cls)=>c.append(el('div',text,cls));
+ const behind=d.latest&&t.version_code<d.latest.versionCode;
+ add('마지막 보고 '+ago(gap));
+ add('버전 '+t.version+(behind?' (최신 '+d.latest.versionName+')':''),behind?'warn':'');
+ const u=updates[t.update_status];if(u)add(u[0],u[1]);
+ if(gap<=STALE)add('화면 '+(pages[t.page]||t.page));
+ add('배터리 '+t.battery+'%'+(t.plugged?', 충전기 연결됨':', 충전기 빠짐'),t.plugged?'':lowBattery(t)?'bad':'warn');
+ if(!t.idle_seconds)add('자동 정리 꺼짐 (자동 업데이트도 안 됨)','warn');
+ if(t.stops)add('앱 실행 후 자동 정리 중단 '+t.stops+'회','warn');
+ if(t.recovered)add('화면 복구 후 주문내역 미확인','warn');
+ if(twin)add('같은 방 태블릿이 2대 이상, 기기 코드 '+code(t),'warn');
+ if(twin||gap>OLD)c.append(remove(t,'목록에서 삭제'));
+ return c}
+function show(d){
+ const approved=d.tablets.filter(t=>t.approved),pending=d.tablets.filter(t=>!t.approved),count=n=>approved.filter(t=>t.room===n).length;
+ const rooms=[...new Set([...ROOMS,...approved.map(t=>t.room)])].sort((a,b)=>a-b);
+ const bad=rooms.filter(n=>count(n)!==1||approved.some(t=>t.room===n&&trouble(t,d.now)));
+ $('summary').textContent=bad.length?'확인 필요: '+bad.map(n=>n+'번방').join(', '):'모든 방 정상';$('summary').className=bad.length?'bad':'ok';
+ $('note').textContent=when(d.now)+' 기준, 30초마다 새로고침'+(d.latest?', 최신 앱 '+d.latest.versionName:', 최신 앱 버전 확인 실패');
+ $('pendingBox').hidden=!pending.length;$('pending').replaceChildren(...pending.map(pendingCard));
+ $('roomsBox').hidden=false;
+ $('rooms').replaceChildren(...rooms.flatMap(n=>count(n)?approved.filter(t=>t.room===n).map(t=>card(t,d,count(n)>1)):[shell(n+'번방','등록 안 됨','mute')]));
+ $('stopsBox').hidden=!d.stops.length;
+ $('stops').replaceChildren(...d.stops.map(s=>{const why=reasons[s.detail.match(/reason=(\S*)/)?.[1]];return el('li',s.room+'번방, '+when(s.stopped_at)+', '+(why?why+' ':'')+'('+s.detail+')')}))}
+function login(text){key='';for(const id of ['pendingBox','roomsBox','stopsBox'])$(id).hidden=true;$('summary').textContent='';$('login').hidden=false;$('note').textContent=text}
+async function refresh(){
+ clearTimeout(timer);const mine=++turn;
+ if(!key)return login('관리자 키를 입력해 주세요.');
+ try{
+  const r=await api('/api/status');
+  if(mine!==turn)return;
+  if(r.status===401){store('');return login('키가 맞지 않습니다.')}
+  if(!r.ok)throw 0;
+  const d=await r.json();if(mine!==turn)return;
+  $('login').hidden=true;show(d);
+ }catch{if(mine!==turn)return;$('summary').textContent='서버에 연결하지 못했습니다';$('summary').className='bad';$('note').textContent='아래 내용은 이전 상태일 수 있습니다. 30초 뒤 다시 시도합니다.'}
+ timer=setTimeout(refresh,30000)}
+$('login').addEventListener('submit',e=>{e.preventDefault();key=$('key').value.trim();$('key').value='';store(key);refresh()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&key)refresh()});
+refresh();
+</script></body></html>
