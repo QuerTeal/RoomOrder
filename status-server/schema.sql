@@ -25,3 +25,10 @@ CREATE TABLE IF NOT EXISTS stops (
   detail TEXT NOT NULL,
   PRIMARY KEY (device, stopped_at)
 ) WITHOUT ROWID;
+-- One row: the published version as last read from GitHub, 0 before the first successful check.
+CREATE TABLE IF NOT EXISTS latest_release (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  version_code INTEGER NOT NULL,
+  version_name TEXT NOT NULL,
+  checked_at INTEGER NOT NULL
+);

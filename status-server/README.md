@@ -41,13 +41,16 @@ npx wrangler secret put ADMIN_KEY
 
 테스트용 태블릿 카드에는 `버전 지정` 버튼도 나옵니다(앱 2.7.18부터). 최신으로 지정하지 않은 릴리스를 그 태블릿에만 설치합니다. 시험 릴리스는 `scripts/publish-update.ps1 -Test`로 게시하고, 확인한 뒤 `gh release edit v버전 --prerelease=false --latest`로 최신으로 바꿉니다. 테스트용을 매장용으로 바꾸면 지정한 요청은 취소됩니다.
 
-표 구조가 바뀌기 전에 만든 데이터베이스에는 없는 열만 한 번 추가한 뒤 서버를 배포합니다. 마지막 줄을 실행하기 전에 걸어 둔 업데이트 요청은 취소됩니다.
+표 구조가 바뀌기 전에 만든 데이터베이스에는 없는 열과 표만 한 번 추가한 뒤 서버를 배포합니다. `update_at`을 추가하기 전에 걸어 둔 업데이트 요청은 취소됩니다.
 
 ```bash
 npx wrangler d1 execute roomorder-status --remote --command "ALTER TABLE tablets ADD COLUMN update_code INTEGER NOT NULL DEFAULT 0"
 npx wrangler d1 execute roomorder-status --remote --command "ALTER TABLE tablets ADD COLUMN update_name TEXT NOT NULL DEFAULT ''"
 npx wrangler d1 execute roomorder-status --remote --command "ALTER TABLE tablets ADD COLUMN update_at INTEGER NOT NULL DEFAULT 0"
+npx wrangler d1 execute roomorder-status --remote --file=schema.sql
 ```
+
+최신 버전은 GitHub에서 1분에 한 번 확인해 데이터베이스에 저장합니다. GitHub이 요청을 제한하면(HTTP 429) 마지막으로 확인한 버전을 보여 주고 1분 뒤 다시 확인합니다.
 
 ## 검사
 

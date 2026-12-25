@@ -59,24 +59,35 @@ async function report(request, env) {
   if (known.update_code <= r.versionCode || !requestLive(known, now)) return new Response(null, {status: 204});
   return json({update: known.update_code, ...known.update_name && {name: known.update_name}});
 }
-// The published version, so a fleet that is entirely out of date does not look current.
-let release = null, releaseAt = 0;
-async function readRelease(env, path) {
-  const response = await fetch(`${env.RELEASES_URL || RELEASES_URL}/${path}/update.json`, {headers: {'user-agent': 'roomorder-status'}, signal: AbortSignal.timeout(5000)});
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  const m = JSON.parse(await response.text());
-  if (!whole(m.versionCode, 1e6)) throw new Error('no version');
-  return {versionCode: m.versionCode, versionName: text(m.versionName, 32)};
+// GitHub answers 429 now and then because Workers share addresses; another try a moment later usually works.
+async function readRelease(env, path, tries) {
+  for (let left = tries - 1; ; left--) {
+    const response = await fetch(`${env.RELEASES_URL || RELEASES_URL}/${path}/update.json`, {headers: {'user-agent': 'roomorder-status'}, signal: AbortSignal.timeout(5000)});
+    if (response.ok) {
+      const m = JSON.parse(await response.text());
+      if (!whole(m.versionCode, 1e6)) throw new Error('no version');
+      return {versionCode: m.versionCode, versionName: text(m.versionName, 32)};
+    }
+    await response.body?.cancel();
+    if (left <= 0 || response.status !== 429 && response.status < 500) throw new Error(`HTTP ${response.status}`);
+    await new Promise(resolve => setTimeout(resolve, 1000));
+  }
 }
-async function latestRelease(env) {
-  if (Date.now() - releaseAt < RELEASE_MS) return release;
-  releaseAt = Date.now();
+// The published version, so a fleet that is entirely out of date does not look current. Kept in the database, so
+// every copy of this Worker shares one check a minute and a failed check shows the last known version.
+async function latestRelease(env, fresh = false) {
+  const now = Date.now(), row = await env.DB.prepare('SELECT * FROM latest_release WHERE id = 1').first();
+  const known = row?.version_code ? {versionCode: row.version_code, versionName: row.version_name} : null;
+  if (!fresh && row && now - row.checked_at < RELEASE_MS) return known;
+  let latest = known;
   try {
-    release = await readRelease(env, 'latest/download');
+    latest = await readRelease(env, 'latest/download', fresh || !known ? 3 : 1);
   } catch (error) { // Tried again in a minute.
     console.warn('release check failed', String(error));
   }
-  return release;
+  await env.DB.prepare('INSERT OR REPLACE INTO latest_release (id, version_code, version_name, checked_at) VALUES (1, ?1, ?2, ?3)')
+    .bind(latest?.versionCode ?? 0, latest?.versionName ?? '', now).run();
+  return latest;
 }
 async function status(env) {
   const [[tablets, stops], latest] = await Promise.all([env.DB.batch([
@@ -101,13 +112,12 @@ async function requestUpdate(request, env, device) {
   else if (name !== null) {
     if (!/^\d{1,3}(\.\d{1,3}){1,3}$/.test(name)) return json({error: 'invalid'}, 400);
     let named = null;
-    try { named = await readRelease(env, 'download/v' + name); } catch (error) { console.warn('release read failed', name, String(error)); }
+    try { named = await readRelease(env, 'download/v' + name, 3); } catch (error) { console.warn('release read failed', name, String(error)); }
     if (named?.versionName !== name) return json({error: 'no_such_release'}, 422);
     result = await env.DB.prepare('UPDATE tablets SET update_code = ?2, update_name = ?3, update_at = ?4 WHERE device = ?1 AND approved = 2 AND version_code >= ?5 AND version_code < ?2')
       .bind(device, named.versionCode, name, now, NAMED_UPDATE_VERSION).run();
   } else {
-    releaseAt = 0; // The tablet installs exactly this version, so an old answer would never be installed.
-    const latest = await latestRelease(env);
+    const latest = await latestRelease(env, true); // The tablet installs exactly this version, so an old answer would never be installed.
     if (!latest) return json({error: 'release_unknown'}, 503);
     result = await env.DB.prepare("UPDATE tablets SET update_code = ?2, update_name = '', update_at = ?4 WHERE device = ?1 AND approved > 0 AND version_code >= ?3 AND version_code < ?2")
       .bind(device, latest.versionCode, REMOTE_UPDATE_VERSION, now).run();
