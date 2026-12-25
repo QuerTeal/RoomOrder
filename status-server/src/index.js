@@ -6,9 +6,12 @@ import BOARD from './board.html';
 const MAX_BODY = 2048, DAY = 86_400_000, STOP_DAYS = 30, RECENT_STOPS = 30;
 // Anyone can ask to join, so unapproved tablets are few, rarely written and forgotten after a day.
 const MAX_PENDING = 20, PENDING_WRITE_MS = 90_000;
-const RELEASE_URL = 'https://github.com/QuerTeal/RoomOrder/releases/latest/download/update.json', RELEASE_MS = 600_000; // Local checks replace the address with env.RELEASE_URL.
-// Older apps do not read the answer to a report.
-const REMOTE_UPDATE_VERSION = 33;
+const RELEASES_URL = 'https://github.com/QuerTeal/RoomOrder/releases', RELEASE_MS = 60_000; // Local checks replace the address with env.RELEASES_URL.
+// Older apps do not read the answer to a report, or not the release name in it.
+const REMOTE_UPDATE_VERSION = 33, NAMED_UPDATE_VERSION = 37;
+// A tablet that was off for days must not install what was asked for back then.
+const REQUEST_MS = DAY;
+const requestLive = (tablet, now) => tablet.update_code > 0 && now - tablet.update_at < REQUEST_MS;
 const STATES = new Set(['active', 'resting', 'cleaning', 'stopped', 'error']);
 const PAGES = new Set(['menu', 'cart', 'checkout', 'order', 'other', 'external']);
 const json = (body, status = 200) => new Response(JSON.stringify(body), {status, headers: {'content-type': 'application/json', 'cache-control': 'no-store'}});
@@ -36,7 +39,7 @@ async function report(request, env) {
   try { r = parseReport(JSON.parse(raw)); } catch { r = null; }
   if (!r) return json({error: 'invalid'}, 400);
   const device = hex(await digest(key)), now = Date.now();
-  const known = await env.DB.prepare('SELECT approved, received_at, update_code FROM tablets WHERE device = ?1').bind(device).first();
+  const known = await env.DB.prepare('SELECT approved, received_at, update_code, update_name, update_at FROM tablets WHERE device = ?1').bind(device).first();
   if (!known) {
     await env.DB.prepare('DELETE FROM tablets WHERE approved = 0 AND received_at < ?1').bind(now - DAY).run();
     const pending = await env.DB.prepare('SELECT COUNT(*) AS n FROM tablets WHERE approved = 0').first('n');
@@ -46,27 +49,31 @@ async function report(request, env) {
     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
     ON CONFLICT (device) DO UPDATE SET room = ?2, version = ?3, version_code = ?4, state = ?5, page = ?6, recovered = ?7, retries = ?8, stops = ?9,
       idle_seconds = ?10, battery = ?11, plugged = ?12, update_status = ?13, received_at = ?14,
-      update_code = CASE WHEN update_code <= ?4 THEN 0 ELSE update_code END`)
-    .bind(device, r.room, text(r.version, 32), r.versionCode, r.state, r.page, +r.recovered, r.retries, r.stops, r.idleSeconds, r.battery, +r.plugged, text(r.update, 32), now)];
+      update_code = CASE WHEN update_code <= ?4 OR update_at <= ?15 THEN 0 ELSE update_code END`)
+    .bind(device, r.room, text(r.version, 32), r.versionCode, r.state, r.page, +r.recovered, r.retries, r.stops, r.idleSeconds, r.battery, +r.plugged, text(r.update, 32), now, now - REQUEST_MS)];
   if (known?.approved && r.lastStopAt) writes.push(env.DB.prepare('INSERT OR IGNORE INTO stops (device, stopped_at, room, detail) VALUES (?1, ?2, ?3, ?4)')
     .bind(device, r.lastStopAt, r.room, text(r.lastStop, 200)));
   const results = await env.DB.batch(writes);
   if (results[1]?.meta.changes) await env.DB.prepare('DELETE FROM stops WHERE stopped_at < ?1').bind(now - STOP_DAYS * DAY).run();
   if (!known?.approved) return json({pending: true}, 202);
-  return known.update_code > r.versionCode ? json({update: known.update_code}) : new Response(null, {status: 204});
+  if (known.update_code <= r.versionCode || !requestLive(known, now)) return new Response(null, {status: 204});
+  return json({update: known.update_code, ...known.update_name && {name: known.update_name}});
 }
 // The published version, so a fleet that is entirely out of date does not look current.
 let release = null, releaseAt = 0;
+async function readRelease(env, path) {
+  const response = await fetch(`${env.RELEASES_URL || RELEASES_URL}/${path}/update.json`, {headers: {'user-agent': 'roomorder-status'}, signal: AbortSignal.timeout(5000)});
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const m = JSON.parse(await response.text());
+  if (!whole(m.versionCode, 1e6)) throw new Error('no version');
+  return {versionCode: m.versionCode, versionName: text(m.versionName, 32)};
+}
 async function latestRelease(env) {
   if (Date.now() - releaseAt < RELEASE_MS) return release;
   releaseAt = Date.now();
   try {
-    const response = await fetch(env.RELEASE_URL || RELEASE_URL, {headers: {'user-agent': 'roomorder-status'}, signal: AbortSignal.timeout(5000)});
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const m = JSON.parse(await response.text());
-    if (whole(m.versionCode, 1e6)) release = {versionCode: m.versionCode, versionName: text(m.versionName, 32)};
-  } catch (error) {
-    releaseAt -= RELEASE_MS - 60_000; // Try again in a minute.
+    release = await readRelease(env, 'latest/download');
+  } catch (error) { // Tried again in a minute.
     console.warn('release check failed', String(error));
   }
   return release;
@@ -75,24 +82,35 @@ async function status(env) {
   const [[tablets, stops], latest] = await Promise.all([env.DB.batch([
     env.DB.prepare('SELECT * FROM tablets ORDER BY room, device'),
     env.DB.prepare('SELECT * FROM stops ORDER BY stopped_at DESC LIMIT ?1').bind(RECENT_STOPS)]), latestRelease(env)]);
-  return json({now: Date.now(), latest, tablets: tablets.results, stops: stops.results});
+  const now = Date.now();
+  return json({now, latest, tablets: tablets.results.map(t => requestLive(t, now) ? t : {...t, update_code: 0}), stops: stops.results});
 }
 async function change(request, env, device) {
   const role = {store: 1, test: 2}[new URL(request.url).searchParams.get('as')];
   if (request.method === 'POST' && !role) return json({error: 'invalid'}, 400);
-  const result = await (request.method === 'POST' ? env.DB.prepare('UPDATE tablets SET approved = ?2 WHERE device = ?1').bind(device, role)
+  const result = await (request.method === 'POST' ? env.DB.prepare("UPDATE tablets SET approved = ?2, update_code = CASE WHEN ?2 = 1 AND update_name <> '' THEN 0 ELSE update_code END WHERE device = ?1").bind(device, role)
     : env.DB.prepare('DELETE FROM tablets WHERE device = ?1').bind(device)).run();
   return result.meta.changes ? new Response(null, {status: 204}) : json({error: 'not_found'}, 404);
 }
-// Only names the published version; the tablet downloads and verifies it from the release itself.
+// Only names a published version; the tablet downloads and verifies it from the release itself.
+// ?version= names a release that need not be the latest, for test tablets only.
 async function requestUpdate(request, env, device) {
+  const name = new URL(request.url).searchParams.get('version'), now = Date.now();
   let result;
   if (request.method === 'DELETE') result = await env.DB.prepare('UPDATE tablets SET update_code = 0 WHERE device = ?1').bind(device).run();
-  else {
+  else if (name !== null) {
+    if (!/^\d{1,3}(\.\d{1,3}){1,3}$/.test(name)) return json({error: 'invalid'}, 400);
+    let named = null;
+    try { named = await readRelease(env, 'download/v' + name); } catch (error) { console.warn('release read failed', name, String(error)); }
+    if (named?.versionName !== name) return json({error: 'no_such_release'}, 422);
+    result = await env.DB.prepare('UPDATE tablets SET update_code = ?2, update_name = ?3, update_at = ?4 WHERE device = ?1 AND approved = 2 AND version_code >= ?5 AND version_code < ?2')
+      .bind(device, named.versionCode, name, now, NAMED_UPDATE_VERSION).run();
+  } else {
+    releaseAt = 0; // The tablet installs exactly this version, so an old answer would never be installed.
     const latest = await latestRelease(env);
     if (!latest) return json({error: 'release_unknown'}, 503);
-    result = await env.DB.prepare('UPDATE tablets SET update_code = ?2 WHERE device = ?1 AND approved > 0 AND version_code >= ?3 AND version_code < ?2')
-      .bind(device, latest.versionCode, REMOTE_UPDATE_VERSION).run();
+    result = await env.DB.prepare("UPDATE tablets SET update_code = ?2, update_name = '', update_at = ?4 WHERE device = ?1 AND approved > 0 AND version_code >= ?3 AND version_code < ?2")
+      .bind(device, latest.versionCode, REMOTE_UPDATE_VERSION, now).run();
   }
   return result.meta.changes ? new Response(null, {status: 204}) : json({error: 'not_applicable'}, 409);
 }

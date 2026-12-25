@@ -59,10 +59,11 @@ final class StatusReporter {
                 try (OutputStream output = connection.getOutputStream()) { output.write(body); }
                 int code = connection.getResponseCode();
                 result = Integer.toString(code);
-                // The answer can only ask for a version number; the update itself comes from the release repository.
+                // The answer can only name a version; the update itself comes from the release repository.
                 if (code == 200) try (InputStream input = connection.getInputStream()) {
-                    int target = new JSONObject(new String(input.readNBytes(256), StandardCharsets.UTF_8)).optInt("update");
-                    if (target > 0) UpdateManager.requested(c, target, "resting".equals(state.getString("state")), reportedAt);
+                    JSONObject answer = new JSONObject(new String(input.readNBytes(256), StandardCharsets.UTF_8));
+                    int target = answer.optInt("update");
+                    if (target > 0) UpdateManager.requested(c, target, answer.optString("name"), "resting".equals(state.getString("state")), reportedAt);
                 } else if (code == 204) UpdateManager.requestCleared(c);
             } finally { connection.disconnect(); }
         } catch (IOException | JSONException e) { result = "network"; }

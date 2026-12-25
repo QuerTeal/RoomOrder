@@ -24,9 +24,10 @@ final class UpdatePolicy {
         boolean spaced = attempts == 0 || now < lastAttempt || now - lastAttempt >= 10 * 60_000L;
         return resting && reportAgeMs >= 0 && reportAgeMs <= 5_000L && !needsConfirmation && attempts < 3 && spaced;
     }
-    static String manifestUrl(String repo, boolean debug) {
-        if (!validRepo(repo)) return "";
-        return "https://github.com/" + repo + "/releases/latest/download/" + (debug ? "update-dev.json" : "update.json");
+    /** Without a version name the latest release. A named release lets one test tablet update alone. */
+    static String manifestUrl(String repo, boolean debug, String name) {
+        if (!validRepo(repo) || name == null || !name.isEmpty() && !name.matches("\\d{1,3}(\\.\\d{1,3}){1,3}")) return "";
+        return "https://github.com/" + repo + "/releases/" + (name.isEmpty() ? "latest/download/" : "download/v" + name + "/") + (debug ? "update-dev.json" : "update.json");
     }
     static boolean validRepo(String repo) { return repo != null && repo.matches("[A-Za-z0-9-]+/[A-Za-z0-9._-]+") && !repo.contains(".."); }
     /** Only this repository's release assets over HTTPS, a newer version and a well-formed SHA-256. */

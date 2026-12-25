@@ -401,7 +401,11 @@ public abstract class MainActivity extends Activity {
     private void loadRoom() { if (web != null) web.loadUrl(Rooms.url(this, roomNumber())); }
     /** GET the room QR again, retry network failures and drop the replaced history once the menu is ready. */
     private void reopenRoom() { discardEndedHistory = true; startupRecovery = true; startupRetries = 0; loadRoom(); }
-    private void showReadyStatus() { status.setText(recoveryNotice ? getString(R.string.engine_recovered_notice) : ""); }
+    private void showReadyStatus() { if (recoveryNotice) show(status, R.string.engine_recovered_notice); else show(status, ""); }
+    private void show(TextView view, int text) { show(view, getString(text)); }
+    /** Setting even the same text redraws the window, and the checks repeat every second or two.
+        Compares with what the view shows now, so no remembered text can go stale. */
+    private static void show(TextView view, String text) { if (!text.contentEquals(view.getText())) view.setText(text); }
     private void checkSession() {
         if (!visible || web == null || isDestroyed()) return;
         if (maintenancePhase != 0) { sessionRecovery.pause(); scheduleSessionCheck(); return; }
@@ -427,8 +431,8 @@ public abstract class MainActivity extends Activity {
                 long tick = SystemClock.elapsedRealtime();
                 int retry = unavailableRecovery.update(unavailable, ready, tick);
                 networkRecovery.update(false, ready, tick);
-                if (ended) status.setText(action == SessionRecovery.EXHAUSTED ? R.string.session_return_paused : R.string.session_returning);
-                else if (unavailable) status.setText(R.string.page_retrying);
+                if (ended) show(status, action == SessionRecovery.EXHAUSTED ? R.string.session_return_paused : R.string.session_returning);
+                else if (unavailable) show(status, R.string.page_retrying);
                 else if (!failed) showReadyStatus();
                 if (action == SessionRecovery.RETURN) reopenRoom();
                 else if (retry == PageRecovery.RELOAD) web.reload();
@@ -542,7 +546,7 @@ public abstract class MainActivity extends Activity {
     private void showIdle(long remaining) {
         idleCountdown.setText(remaining > 60 ? getString(R.string.idle_countdown, remaining / 60, remaining % 60) : getString(R.string.idle_warning, remaining));
     }
-    private void waitIdle(long now) { idleRefresh.postponeWarning(now); idleCountdown.setText(R.string.idle_waiting); }
+    private void waitIdle(long now) { idleRefresh.postponeWarning(now); show(idleCountdown, R.string.idle_waiting); }
     /** The default process owns the key and the network call; a silent room shows up as a stale report. */
     private void reportStatus(long now) {
         if (!StatusPolicy.due(now, statusReportedAt)) return;
@@ -568,7 +572,7 @@ public abstract class MainActivity extends Activity {
         if (!enabled) return;
         if (resting) { keepSessionAlive(now); return; }
         if (maintenanceFailed) {
-            idleCountdown.setText(R.string.idle_failed);
+            show(idleCountdown, R.string.idle_failed);
             if (idleRefresh.remainingSeconds(now) > 0 || maintenanceRetries >= MAX_MAINTENANCE_RETRIES) return;
             // A retry is a new cycle: it starts only on a safe page and reads a fresh cart.
             maintenanceRetries++; maintenanceFailed = false;

@@ -11,8 +11,9 @@ const cwd = join(import.meta.dirname, '..', 'status-server'), store = mkdtempSyn
 const wrangler = join(cwd, 'node_modules/wrangler/bin/wrangler.js'), base = 'http://127.0.0.1:8789', admin = randomBytes(24).toString('hex');
 const schema = spawnSync(process.execPath, [wrangler, 'd1', 'execute', 'roomorder-status', '--local', '--persist-to', store, '--file=schema.sql'], {cwd, encoding: 'utf8'});
 assert.equal(schema.status, 0, schema.stderr);
-const release = createServer((_, response) => response.end(JSON.stringify({versionCode: 40, versionName: '4.0'}))).listen(8790, '127.0.0.1');
-const server = spawn(process.execPath, [wrangler, 'dev', '--local', '--ip', '127.0.0.1', '--port', '8789', '--persist-to', store, '--var', `ADMIN_KEY:${admin}`, '--var', 'RELEASE_URL:http://127.0.0.1:8790/'], {cwd, stdio: ['pipe', 'pipe', 'pipe']});
+const manifests = {'/latest/download/update.json': {versionCode: 40, versionName: '4.0'}, '/download/v4.1/update.json': {versionCode: 41, versionName: '4.1'}, '/download/v4.2/update.json': {versionCode: 42, versionName: '9.9'}};
+const release = createServer((request, response) => { const m = manifests[request.url]; response.statusCode = m ? 200 : 404; response.end(JSON.stringify(m ?? {})); }).listen(8790, '127.0.0.1');
+const server = spawn(process.execPath, [wrangler, 'dev', '--local', '--ip', '127.0.0.1', '--port', '8789', '--persist-to', store, '--var', `ADMIN_KEY:${admin}`, '--var', 'RELEASES_URL:http://127.0.0.1:8790'], {cwd, stdio: ['pipe', 'pipe', 'pipe']});
 let log = ''; server.stdout.on('data', d => log += d); server.stderr.on('data', d => log += d);
 const newKey = () => randomBytes(32).toString('hex'), id = key => createHash('sha256').update(key).digest('hex');
 const sample = {room: 5, version: '9.9', versionCode: 99, state: 'resting', page: 'menu', recovered: false, retries: 0, stops: 0, lastStop: '', lastStopAt: 0, idleSeconds: 180, battery: 80, plugged: true, update: 'current'};
@@ -57,13 +58,41 @@ try {
     assert.equal(await update('POST'), 204); assert.equal(await send(key, {...old, versionCode: latest}), 204);
     assert.equal((await board()).tablets.find(t => t.device === device).update_code, 0, 'an installed update ends the request');
   }
+  {
+    const app = {...sample, versionCode: 37}, find = async () => (await board()).tablets.find(t => t.device === device);
+    const named = (version, admin2 = admin) => call('/api/tablets/' + device + '/update?version=' + encodeURIComponent(version), 'POST', admin2).then(r => r.status);
+    const answer = async (body = app) => { const r = await fetch(base + '/report', {method: 'POST', headers: {authorization: 'Bearer ' + key}, body: JSON.stringify(body)}); return r.status === 200 ? r.json() : r.status; };
+    const role = as => call('/api/tablets/' + device + '?as=' + as, 'POST').then(r => r.status);
+    const sql = command => { const r = spawnSync(process.execPath, [wrangler, 'd1', 'execute', 'roomorder-status', '--local', '--persist-to', store, '--command', command], {cwd, encoding: 'utf8'}); assert.equal(r.status, 0, r.stderr); };
+    assert.equal(await answer(), 204);
+    assert.equal(await named('4.1'), 409, 'a store tablet never gets a named version');
+    assert.equal(await role('test'), 204);
+    assert.equal(await named('4.1', key), 401);
+    for (const bad of ['', '4', 'v4.1', '4.1/../4.2', '4.1-dev', '../latest']) assert.equal(await named(bad), 400, 'malformed ' + bad);
+    assert.equal(await named('4.3'), 422, 'an unpublished version'); assert.equal(await named('4.2'), 422, 'a release that carries another version');
+    assert.equal(await answer({...app, versionCode: 36}), 204); assert.equal(await named('4.1'), 409, 'older apps cannot read the name');
+    assert.equal(await answer(), 204); assert.equal(await named('4.1'), 204);
+    assert.deepEqual(await answer(), {update: 41, name: '4.1'}); assert.equal((await find()).update_name, '4.1');
+    assert.equal((await board()).latest.versionCode, 40, 'the latest release is unaffected');
+    assert.equal(await role('store'), 204); assert.equal(await answer(), 204, 'becoming a store tablet ends a named request');
+    assert.equal(await role('test'), 204); assert.equal(await named('4.1'), 204);
+    assert.equal(await update('POST'), 204); assert.deepEqual(await answer(), {update: 40}, 'a plain request replaces a named one');
+    assert.equal(await role('store'), 204); assert.deepEqual(await answer(), {update: 40}, 'a plain request survives a role change');
+    // A new release is offered at once when asked for, although the board may remember the old one for a minute.
+    manifests['/latest/download/update.json'] = {versionCode: 43, versionName: '4.3'};
+    assert.equal(await update('POST'), 204); assert.deepEqual(await answer(), {update: 43});
+    sql(`UPDATE tablets SET update_at = ${Date.now() - 86_400_000 + 60_000}`); assert.deepEqual(await answer(), {update: 43}, 'just under a day');
+    sql(`UPDATE tablets SET update_at = ${Date.now() - 86_400_000 - 1}`);
+    assert.equal((await find()).update_code, 0, 'the board does not show an expired request'); assert.equal(await answer(), 204, 'a request ends after a day');
+    sql(`UPDATE tablets SET update_at = ${Date.now()}`); assert.equal((await find()).update_code, 0, 'an expired request is erased, not only hidden');
+  }
   for (let i = 0; i < 20; i++) assert.equal(await send(newKey()), 202);
   assert.equal(await send(newKey()), 429);
   assert.equal(await send(key), 204, 'a full waiting list must not affect approved tablets');
   assert.equal((await call('/api/tablets/' + device, 'DELETE')).status, 204);
   assert.equal((await call('/api/tablets/' + device, 'DELETE')).status, 404);
   assert.equal(await send(key), 429, 'a removed tablet has to ask again');
-  console.log('PASS: enrollment, approval, removal, validation, stop records, waiting-list limit and update requests');
+  console.log('PASS: enrollment, approval, removal, validation, stop records, waiting-list limit, update requests, named versions and expiry');
 } finally {
   release.close();
   if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(server.pid), '/t', '/f']); else server.kill();

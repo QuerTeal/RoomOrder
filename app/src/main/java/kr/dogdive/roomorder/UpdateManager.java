@@ -36,7 +36,8 @@ final class UpdateManager {
     private static final long MAX_APK = 64L * 1024 * 1024;
     private UpdateManager() { }
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("update", Context.MODE_PRIVATE); }
-    static String manifestUrl() { return UpdatePolicy.manifestUrl(BuildConfig.UPDATE_REPO, BuildConfig.DEBUG); }
+    static String manifestUrl() { return manifestUrl(""); }
+    private static String manifestUrl(String name) { return UpdatePolicy.manifestUrl(BuildConfig.UPDATE_REPO, BuildConfig.DEBUG, name); }
     static int installedVersion(Context c) {
         try { return (int)c.getPackageManager().getPackageInfo(c.getPackageName(), 0).getLongVersionCode(); }
         catch (PackageManager.NameNotFoundException e) { return 0; }
@@ -47,9 +48,8 @@ final class UpdateManager {
         SharedPreferences p = prefs(c);
         int code = p.getInt("verified_code", 0);
         if (code == 0 || code > installedVersion(c)) return;
-        File[] files = apkFile(c, 0).getParentFile().listFiles();
-        if (files != null) for (File file : files) file.delete();
-        p.edit().remove("verified_code").remove("verified_sha").putBoolean("needs_confirmation", false).putString("status", "installed").apply();
+        SharedPreferences.Editor e = p.edit();
+        discard(c, e); e.putString("status", "installed").apply();
     }
     /** The resting room reports about once a minute; only the 03:00-05:00 window does any work. */
     static void idle(Context context) {
@@ -59,22 +59,30 @@ final class UpdateManager {
             int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
             if (!UpdatePolicy.inWindow(hour) || manifestUrl().isEmpty()) return;
             SharedPreferences p = prefs(c);
-            if (UpdatePolicy.checkDue(System.currentTimeMillis(), p.getLong("checked_at", 0))) check(c);
+            // A version named for this tablet alone is not the latest one; its own request installs it.
+            if (!p.getString("requested_name", "").isEmpty()) return;
+            if (UpdatePolicy.checkDue(System.currentTimeMillis(), p.getLong("checked_at", 0))) check(c, "", 0);
             if (UpdatePolicy.installNow(true, hour, readyVersion(c) > 0, p.getBoolean("needs_confirmation", false))) install(c, false);
         });
     }
-    /** The status board asked for this version. The file still comes only from the release repository and passes
-        every check; it installs on a later report, so a guest who starts ordering during the download is safe. */
-    static void requested(Context context, int target, boolean resting, long reportedAt) {
+    /** The status board asked for exactly this version, from the named release or, without a name, the latest one.
+        The file still comes only from the release repository and passes every check; it installs on a later report,
+        so a guest who starts ordering during the download is safe. */
+    static void requested(Context context, int target, String name, boolean resting, long reportedAt) {
         Context c = context.getApplicationContext();
         worker.execute(() -> {
             refresh(c);
-            if (target <= installedVersion(c) || manifestUrl().isEmpty()) return;
+            if (target <= installedVersion(c) || manifestUrl(name).isEmpty()) return;
             SharedPreferences p = prefs(c);
-            boolean fresh = p.getInt("requested_code", 0) != target;
-            if (fresh) p.edit().putInt("requested_code", target).putInt("requested_installs", 0).apply();
-            if (readyVersion(c) < target) {
-                if (UpdatePolicy.requestCheckDue(fresh, System.currentTimeMillis(), p.getLong("checked_at", 0))) check(c);
+            String before = p.getString("requested_name", "");
+            boolean fresh = p.getInt("requested_code", 0) != target || !before.equals(name);
+            if (fresh) {
+                SharedPreferences.Editor e = p.edit().putInt("requested_code", target).putString("requested_name", name).putInt("requested_installs", 0);
+                if (!before.isEmpty()) discard(c, e);
+                e.apply();
+            }
+            if (readyVersion(c) != target) {
+                if (UpdatePolicy.requestCheckDue(fresh, System.currentTimeMillis(), p.getLong("checked_at", 0))) check(c, name, target);
                 return;
             }
             int attempts = p.getInt("requested_installs", 0);
@@ -85,11 +93,24 @@ final class UpdateManager {
             install(c, false);
         });
     }
-    /** Cancelled or finished: the next request starts over. */
-    static void requestCleared(Context c) {
-        if (prefs(c).contains("requested_code")) prefs(c).edit().remove("requested_code").remove("requested_installs").apply();
+    /** Cancelled, expired or finished: the next request starts over. A version meant for this tablet alone must not
+        stay behind for the off-hours install. */
+    static void requestCleared(Context context) {
+        Context c = context.getApplicationContext();
+        if (!prefs(c).contains("requested_code")) return;
+        worker.execute(() -> {
+            SharedPreferences p = prefs(c);
+            SharedPreferences.Editor e = p.edit().remove("requested_code").remove("requested_name").remove("requested_installs");
+            if (!p.getString("requested_name", "").isEmpty() && readyVersion(c) > 0) { discard(c, e); e.putString("status", "current"); }
+            e.apply();
+        });
     }
-    static void checkNow(Context context, Runnable done) { Context c = context.getApplicationContext(); worker.execute(() -> { refresh(c); check(c); done.run(); }); }
+    private static void discard(Context c, SharedPreferences.Editor e) {
+        File[] files = apkFile(c, 0).getParentFile().listFiles();
+        if (files != null) for (File file : files) file.delete();
+        e.remove("verified_code").remove("verified_sha").putBoolean("needs_confirmation", false);
+    }
+    static void checkNow(Context context, Runnable done) { Context c = context.getApplicationContext(); worker.execute(() -> { refresh(c); check(c, "", 0); done.run(); }); }
     /** Administrator request: Android may show its own confirmation, which the administrator answers. */
     static void installNow(Context context) { Context c = context.getApplicationContext(); worker.execute(() -> install(c, true)); }
     /** Version of a downloaded, verified APK newer than the installed one, or 0. */
@@ -98,14 +119,17 @@ final class UpdateManager {
         return code > installedVersion(c) && apkFile(c, code).isFile() ? code : 0;
     }
     static File apkFile(Context c, int code) { return new File(new File(c.getFilesDir(), "update"), "app-" + code + ".apk"); }
-    private static void check(Context c) {
+    /** Reads the latest release, or a named one that must carry exactly the target version. */
+    private static void check(Context c, String name, int target) {
         SharedPreferences.Editor e = prefs(c).edit().putLong("checked_at", System.currentTimeMillis());
         try {
-            JSONObject manifest = new JSONObject(new String(read(manifestUrl(), 64 * 1024), StandardCharsets.UTF_8));
+            JSONObject manifest = new JSONObject(new String(read(manifestUrl(name), 64 * 1024), StandardCharsets.UTF_8));
             int code = manifest.getInt("versionCode"), installed = installedVersion(c);
             String apk = manifest.getString("apk"), sha = manifest.getString("sha256").toLowerCase(Locale.ROOT);
             e.putInt("available_code", code).putString("available_name", manifest.optString("versionName", ""));
-            if (code <= installed) { e.putString("status", "current").remove("error").apply(); return; }
+            if (!name.isEmpty() && code != target) { e.putString("status", "rejected").apply(); return; }
+            // A release taken back after this tablet downloaded it must not install off-hours either.
+            if (code <= installed) { discard(c, e); e.putString("status", "current").remove("error").apply(); return; }
             if (!UpdatePolicy.acceptable(BuildConfig.UPDATE_REPO, code, installed, apk, sha)) { e.putString("status", "rejected").apply(); return; }
             File file = apkFile(c, code);
             if (!file.isFile() || !sha.equals(sha256(file))) download(apk, file);

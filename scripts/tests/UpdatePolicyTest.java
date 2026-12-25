@@ -22,9 +22,11 @@ public final class UpdatePolicyTest {
         check(!UpdatePolicy.installRequested(true, 0, true, 0, h, 0) && !UpdatePolicy.installRequested(true, 0, false, 3, 5 * h, h), "confirmation and three attempts stop a request");
         check(!UpdatePolicy.installRequested(true, 0, false, 1, h + 599_999, h) && UpdatePolicy.installRequested(true, 0, false, 1, h + 600_000, h), "ten minutes between attempts");
         String repo = "owner/room-order";
-        check(UpdatePolicy.manifestUrl(repo, false).equals("https://github.com/owner/room-order/releases/latest/download/update.json"), "release manifest");
-        check(UpdatePolicy.manifestUrl(repo, true).endsWith("/update-dev.json"), "debug manifest");
-        check(UpdatePolicy.manifestUrl("", false).isEmpty() && UpdatePolicy.manifestUrl("a/b/c", false).isEmpty() && UpdatePolicy.manifestUrl("../x", false).isEmpty(), "unset or malformed repository disables updates");
+        check(UpdatePolicy.manifestUrl(repo, false, "").equals("https://github.com/owner/room-order/releases/latest/download/update.json"), "release manifest");
+        check(UpdatePolicy.manifestUrl(repo, true, "").endsWith("/update-dev.json"), "debug manifest");
+        check(UpdatePolicy.manifestUrl(repo, false, "2.7.18").equals("https://github.com/owner/room-order/releases/download/v2.7.18/update.json"), "named release manifest");
+        for (String bad : new String[]{"2", "v2.7.18", "2.7.18-dev", "2.7/../x", "2.7.18/..", " 2.7.18", "2.7.", null}) check(UpdatePolicy.manifestUrl(repo, false, bad).isEmpty(), "malformed version name " + bad);
+        check(UpdatePolicy.manifestUrl("", false, "").isEmpty() && UpdatePolicy.manifestUrl("a/b/c", false, "").isEmpty() && UpdatePolicy.manifestUrl("../x", false, "2.7.18").isEmpty(), "unset or malformed repository disables updates");
         String apk = "https://github.com/owner/room-order/releases/download/v2.6.3/dogdive-order.apk", sha = "a".repeat(64);
         check(UpdatePolicy.acceptable(repo, 20, 19, apk, sha), "newer signed release asset");
         check(UpdatePolicy.acceptable(repo, 20, 19, apk, sha.toUpperCase()), "upper-case hash");

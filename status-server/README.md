@@ -37,9 +37,17 @@ npx wrangler secret put ADMIN_KEY
 
 ## 지금 업데이트
 
-최신이 아닌 태블릿 카드에 `지금 업데이트` 버튼이 나옵니다(앱 2.7.14부터). 서버는 태블릿의 다음 보고에 버전 번호로만 답하고, 앱은 평소처럼 GitHub 릴리스에서 받아 해시와 서명을 확인합니다. 파일을 받은 뒤 쉬는 중이라고 보고할 때만 설치하며, 실패하면 10분 간격으로 3번까지 시도합니다. 다시 시도하려면 `요청 취소` 후 1분 넘게 기다렸다가 다시 누릅니다.
+최신이 아닌 태블릿 카드에 `지금 업데이트` 버튼이 나옵니다(앱 2.7.14부터). 서버는 태블릿의 다음 보고에 버전 번호로만 답하고, 앱은 평소처럼 GitHub 릴리스에서 받아 해시와 서명을 확인합니다. 파일을 받은 뒤 쉬는 중이라고 보고할 때만 설치하며(2.7.18부터는 요청한 버전과 정확히 같을 때만), 실패하면 10분 간격으로 3번까지 시도합니다. 다시 시도하려면 `요청 취소` 후 1분 넘게 기다렸다가 다시 누릅니다. 요청은 하루가 지나면 자동으로 취소됩니다.
 
-표 구조가 바뀌기 전에 만든 데이터베이스에는 한 번 실행합니다: `npx wrangler d1 execute roomorder-status --remote --command "ALTER TABLE tablets ADD COLUMN update_code INTEGER NOT NULL DEFAULT 0"`
+테스트용 태블릿 카드에는 `버전 지정` 버튼도 나옵니다(앱 2.7.18부터). 최신으로 지정하지 않은 릴리스를 그 태블릿에만 설치합니다. 시험 릴리스는 `scripts/publish-update.ps1 -Test`로 게시하고, 확인한 뒤 `gh release edit v버전 --prerelease=false --latest`로 최신으로 바꿉니다. 테스트용을 매장용으로 바꾸면 지정한 요청은 취소됩니다.
+
+표 구조가 바뀌기 전에 만든 데이터베이스에는 없는 열만 한 번 추가한 뒤 서버를 배포합니다. 마지막 줄을 실행하기 전에 걸어 둔 업데이트 요청은 취소됩니다.
+
+```bash
+npx wrangler d1 execute roomorder-status --remote --command "ALTER TABLE tablets ADD COLUMN update_code INTEGER NOT NULL DEFAULT 0"
+npx wrangler d1 execute roomorder-status --remote --command "ALTER TABLE tablets ADD COLUMN update_name TEXT NOT NULL DEFAULT ''"
+npx wrangler d1 execute roomorder-status --remote --command "ALTER TABLE tablets ADD COLUMN update_at INTEGER NOT NULL DEFAULT 0"
+```
 
 ## 검사
 

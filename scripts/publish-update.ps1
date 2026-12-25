@@ -1,4 +1,6 @@
-param([string]$Repo = '', [string]$PreviousRepo = '', [string]$NotesFile = '', [switch]$DryRun, [string]$SdkPath = "$env:LOCALAPPDATA\Android\Sdk")
+param([string]$Repo = '', [string]$PreviousRepo = '', [string]$NotesFile = '', [switch]$Test, [switch]$DryRun, [string]$SdkPath = "$env:LOCALAPPDATA\Android\Sdk")
+# -Test publishes a prerelease: the latest release stays as it is and only a test tablet that is asked for this
+# version on the status board installs it. Afterwards: gh release edit <tag> --prerelease=false --latest
 # Publishes releases/unified/dogdive-order.apk as the latest GitHub release with update.json.
 # Tablets read https://github.com/<repo>/releases/latest/download/update.json (see roomorder.updateRepo).
 # -PreviousRepo also publishes it where older builds look, so they install it and move to $Repo.
@@ -32,9 +34,10 @@ foreach ($target in $targets) {
 if ($DryRun) { "Dry run: not published."; return }
 if (!(Get-Command gh -ErrorAction SilentlyContinue)) { throw 'Install GitHub CLI (winget install GitHub.cli) and run gh auth login.' }
 $notes = if ($NotesFile) { @('--notes-file', $NotesFile) } else { @('--notes', "테이블 주문 $name") }
+$channel = if ($Test) { @('--prerelease', '--latest=false') } else { @('--latest') }
 foreach ($target in $targets) {
-    & gh release create $tag $apk "$projectRoot\build\update\$($target.Replace('/', '_'))\update.json" --repo $target --title "테이블 주문 $name" --latest @notes
+    & gh release create $tag $apk "$projectRoot\build\update\$($target.Replace('/', '_'))\update.json" --repo $target --title "테이블 주문 $name" @channel @notes
     if ($LASTEXITCODE -ne 0) { throw "GitHub release failed: $target" }
     "Published $tag to $target."
 }
-"Tablets install it at 03:00-05:00 while idle."
+if ($Test) { "Test release: ask for $name on a test tablet's card on the status board." } else { "Tablets install it at 03:00-05:00 while idle." }
