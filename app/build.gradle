@@ -11,8 +11,8 @@ android {
         applicationId 'kr.dogdive.roomorder'
         minSdk 33
         targetSdk 33
-        versionCode 35
-        versionName '2.7.16'
+        versionCode 36
+        versionName '2.7.17'
         testInstrumentationRunner 'kr.dogdive.roomorder.DarkModeCheck'
         // GitHub "owner/repository" whose latest release carries update.json; empty disables automatic updates.
         buildConfigField 'String', 'UPDATE_REPO', "\"${providers.gradleProperty('roomorder.updateRepo').getOrElse('')}\""
