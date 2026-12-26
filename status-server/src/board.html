@@ -61,7 +61,8 @@ function card(t,d,twin){
  if(gap<=STALE)add('화면 '+(pages[t.page]||t.page));
  add('배터리 '+t.battery+'%'+(t.plugged?', 충전기 연결됨':', 충전기 빠짐'),t.plugged?'':lowBattery(t)?'bad':'warn');
  if(!t.idle_seconds)add('자동 정리 꺼짐 (자동·원격 업데이트도 안 됨)','warn');
- if(t.stops)add('앱 실행 후 자동 정리 중단 '+t.stops+'회','warn');
+ // Counted since the app started, so it stays after the room recovered.
+ if(t.stops){const fine=gap<=STALE&&(t.state==='resting'||t.state==='active');add('정리 중단 '+t.stops+'회 있었음'+(fine?' (지금은 정상)':''),cls==='ok'?'':'warn')}
  if(t.recovered)add('화면 복구 후 주문내역 미확인','warn');
  if(twin)add('같은 방 태블릿이 2대 이상','warn');
  if(asked||behind){
