@@ -13,3 +13,4 @@ captures/
 *.zip
 /RoomOrder-Android13-*/
 .wrangler/
+.serena/
