@@ -126,9 +126,14 @@ async function requestUpdate(request, env, device) {
 }
 export default {
   async fetch(request, env) {
-    const {pathname} = new URL(request.url), {method} = request;
+    const url = new URL(request.url), {pathname} = url, {method} = request;
+    // The administrator key must not be typed on an unencrypted page. Local checks run without https.
+    if (url.protocol === 'http:' && url.hostname !== '127.0.0.1' && url.hostname !== 'localhost') {
+      url.protocol = 'https:';
+      return Response.redirect(url.href, 308);
+    }
     if (pathname === '/report' && method === 'POST') return report(request, env);
-    if (pathname === '/' && method === 'GET') return new Response(BOARD, {headers: {'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer',
+    if (pathname === '/' && method === 'GET') return new Response(BOARD, {headers: {'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer', 'strict-transport-security': 'max-age=31536000',
       'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"}});
     const [, device, action] = pathname.match(/^\/api\/tablets\/([0-9a-f]{64})(\/update)?$/) || [];
     if (pathname === '/api/status' && method === 'GET' || device && (method === 'POST' || method === 'DELETE')) {

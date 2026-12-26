@@ -2,13 +2,21 @@
 import {createServer} from 'node:http';
 import {spawn, spawnSync} from 'node:child_process';
 import {createHash, randomBytes} from 'node:crypto';
-import {mkdtempSync, rmSync} from 'node:fs';
+import {mkdtempSync, readFileSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import assert from 'node:assert/strict';
 
 const cwd = join(import.meta.dirname, '..', 'status-server'), store = mkdtempSync(join(tmpdir(), 'roomorder-status-'));
 const wrangler = join(cwd, 'node_modules/wrangler/bin/wrangler.js'), base = 'http://127.0.0.1:8789', admin = randomBytes(24).toString('hex');
+// Called directly, because wrangler dev rewrites redirect addresses. The page itself is not needed here.
+const source = readFileSync(join(cwd, 'src/index.js'), 'utf8').replace("import BOARD from './board.html';", "const BOARD = '';");
+const worker = (await import('data:text/javascript,' + encodeURIComponent(source))).default;
+for (const [path, method] of [['/', 'GET'], ['/api/status?a=1', 'GET'], ['/report', 'POST']]) {
+  const plain = await worker.fetch(new Request('http://board.example' + path, {method}), {});
+  assert.equal(plain.status, 308, 'http moves to https'); assert.equal(plain.headers.get('location'), 'https://board.example' + path);
+}
+assert.equal((await worker.fetch(new Request('https://board.example/'), {})).status, 200, 'https is served');
 const schema = spawnSync(process.execPath, [wrangler, 'd1', 'execute', 'roomorder-status', '--local', '--persist-to', store, '--file=schema.sql'], {cwd, encoding: 'utf8'});
 assert.equal(schema.status, 0, schema.stderr);
 const manifests = {'/latest/download/update.json': {versionCode: 40, versionName: '4.0'}, '/download/v4.1/update.json': {versionCode: 41, versionName: '4.1'}, '/download/v4.2/update.json': {versionCode: 42, versionName: '9.9'}};
@@ -33,6 +41,7 @@ try {
   sql('UPDATE latest_release SET checked_at = 0'); limited = 99; assert.equal((await board()).latest.versionCode, 40, 'a refused check keeps the last known version');
   assert.equal(asked, 1, 'the board does not wait for more tries'); limited = 0;
   const page = await fetch(base); assert.equal(page.status, 200); assert.match(await page.text(), /태블릿 현황/);
+  assert.match(page.headers.get('strict-transport-security'), /max-age=\d+/);
   assert.equal((await call('/api/status', 'GET', 'wrong')).status, 401);
   assert.equal((await fetch(base + '/api/status')).status, 401);
   const key = newKey(), device = id(key);
