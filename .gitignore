@@ -12,3 +12,4 @@ captures/
 *.apk
 *.zip
 /RoomOrder-Android13-*/
+.wrangler/
